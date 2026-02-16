@@ -1,0 +1,1542 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSONL Reader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== CSS Reset & Variables ===== */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --font-sans: 'Inter', -apple-system, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, monospace;
+  --radius: 6px;
+  --transition: 200ms ease;
+}
+[data-theme="light"]{
+  --bg: #f8f9fa; --bg-panel: #ffffff; --bg-hover: #f0f0f0; --bg-stripe: #f5f5f5;
+  --border: #e0e0e0; --border-focus: #999;
+  --text: #1a1a1a; --text-muted: #666; --text-placeholder: #999;
+  --accent: #4a7dff; --accent-hover: #3a6ae0;
+  --danger: #e74c3c; --danger-bg: #fdecea; --danger-border: #f5c6cb;
+  --success: #27ae60; --success-bg: #d4edda;
+  --warn: #f39c12; --warn-bg: #fff3cd;
+  --json-string: #22863a; --json-number: #e36209; --json-bool: #005cc5;
+  --json-null: #999; --json-key: #6f42c1; --json-bracket: #666;
+  --scrollbar-track: #f0f0f0; --scrollbar-thumb: #ccc;
+  --toolbar-bg: #ffffff; --input-bg: #ffffff;
+  --modal-backdrop: rgba(0,0,0,0.3);
+  --badge-bg: #e8e8e8; --badge-text: #555;
+  --tab-active-bg: #4a7dff; --tab-active-text: #fff;
+  --tab-bg: transparent; --tab-text: #666;
+  --progress-bg: #e0e0e0; --progress-fill: #4a7dff;
+  --cell-popover-bg: #fff; --cell-popover-border: #ddd;
+  --resize-handle: #ccc;
+  --gutter-bg: #f5f5f5; --gutter-text: #999;
+  --raw-invalid-bg: rgba(231,76,60,0.08); --raw-invalid-border: #e74c3c;
+}
+[data-theme="dark"]{
+  --bg: #1e1e2e; --bg-panel: #252536; --bg-hover: #2d2d44; --bg-stripe: #2a2a3d;
+  --border: #2d2d44; --border-focus: #555;
+  --text: #e0e0e0; --text-muted: #888; --text-placeholder: #666;
+  --accent: #6c9aff; --accent-hover: #5a88ee;
+  --danger: #ff6b6b; --danger-bg: rgba(255,107,107,0.12); --danger-border: rgba(255,107,107,0.3);
+  --success: #51cf66; --success-bg: rgba(81,207,102,0.12);
+  --warn: #ffd43b; --warn-bg: rgba(255,212,59,0.12);
+  --json-string: #a5d6a7; --json-number: #ffcc80; --json-bool: #90caf9;
+  --json-null: #888; --json-key: #ce93d8; --json-bracket: #888;
+  --scrollbar-track: #1e1e2e; --scrollbar-thumb: #444;
+  --toolbar-bg: #252536; --input-bg: #2d2d44;
+  --modal-backdrop: rgba(0,0,0,0.6);
+  --badge-bg: #2d2d44; --badge-text: #aaa;
+  --tab-active-bg: #6c9aff; --tab-active-text: #fff;
+  --tab-bg: transparent; --tab-text: #888;
+  --progress-bg: #2d2d44; --progress-fill: #6c9aff;
+  --cell-popover-bg: #2d2d44; --cell-popover-border: #444;
+  --resize-handle: #555;
+  --gutter-bg: #252536; --gutter-text: #666;
+  --raw-invalid-bg: rgba(255,107,107,0.08); --raw-invalid-border: #ff6b6b;
+}
+html,body{height:100%;font-family:var(--font-sans);background:var(--bg);color:var(--text);transition:background var(--transition),color var(--transition);-webkit-font-smoothing:antialiased}
+body{display:flex;flex-direction:column;overflow:hidden}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--scrollbar-track)}
+::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb);border-radius:4px}
+input,select,textarea,button{font-family:inherit;font-size:inherit}
+a{color:var(--accent);text-decoration:none}
+
+/* ===== Toolbar ===== */
+.toolbar{
+  display:flex;align-items:center;gap:8px;padding:8px 16px;
+  background:var(--toolbar-bg);border-bottom:1px solid var(--border);
+  flex-shrink:0;z-index:100;transition:background var(--transition),border-color var(--transition);
+  flex-wrap:wrap;
+}
+.toolbar-title{font-size:16px;font-weight:700;white-space:nowrap;margin-right:8px}
+.toolbar-left,.toolbar-center,.toolbar-right{display:flex;align-items:center;gap:8px}
+.toolbar-left{flex-shrink:0}
+.toolbar-center{flex:1;min-width:0;justify-content:center}
+.toolbar-right{flex-shrink:0;margin-left:auto}
+
+/* Tabs */
+.view-tabs{display:flex;gap:2px;background:var(--border);border-radius:var(--radius);padding:2px}
+.view-tab{
+  padding:5px 14px;border:none;border-radius:calc(var(--radius) - 2px);
+  background:var(--tab-bg);color:var(--tab-text);cursor:pointer;font-size:13px;font-weight:500;
+  transition:all var(--transition);white-space:nowrap;
+}
+.view-tab:hover{background:var(--bg-hover);color:var(--text)}
+.view-tab.active{background:var(--tab-active-bg);color:var(--tab-active-text)}
+
+/* Search */
+.search-wrap{position:relative;max-width:360px;width:100%}
+.search-wrap input{
+  width:100%;padding:6px 12px 6px 32px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--input-bg);color:var(--text);font-size:13px;outline:none;
+  transition:border-color var(--transition),background var(--transition);
+}
+.search-wrap input:focus{border-color:var(--accent)}
+.search-wrap .search-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-muted);pointer-events:none}
+.search-wrap .search-count{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:11px;color:var(--text-muted);pointer-events:none;white-space:nowrap}
+
+/* Buttons */
+.btn{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border:1px solid var(--border);
+  border-radius:var(--radius);background:var(--bg-panel);color:var(--text);font-size:13px;font-weight:500;
+  cursor:pointer;transition:all var(--transition);white-space:nowrap;
+}
+.btn:hover{background:var(--bg-hover);border-color:var(--border-focus)}
+.btn:active{transform:scale(0.97)}
+.btn-accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-accent:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn svg{width:14px;height:14px}
+.btn-icon{
+  display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;
+  border:1px solid var(--border);border-radius:var(--radius);background:var(--bg-panel);
+  color:var(--text);cursor:pointer;transition:all var(--transition);
+}
+.btn-icon:hover{background:var(--bg-hover)}
+.btn-icon svg{width:16px;height:16px}
+
+/* Dropdown */
+.dropdown{position:relative;display:inline-block}
+.dropdown-menu{
+  display:none;position:absolute;top:calc(100% + 4px);right:0;min-width:160px;
+  background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:0 4px 12px rgba(0,0,0,0.15);z-index:200;overflow:hidden;
+}
+.dropdown.open .dropdown-menu{display:block}
+.dropdown-item{
+  display:block;width:100%;padding:8px 14px;border:none;background:none;
+  color:var(--text);font-size:13px;text-align:left;cursor:pointer;transition:background var(--transition);
+}
+.dropdown-item:hover{background:var(--bg-hover)}
+
+/* ===== Input Area ===== */
+.input-area{
+  flex-shrink:0;border-bottom:1px solid var(--border);
+  transition:max-height 300ms ease,padding 300ms ease,border-color var(--transition);
+  overflow:hidden;
+}
+.input-area.collapsed{max-height:0!important;padding:0!important;border-bottom:none}
+.input-inner{padding:16px 16px 12px}
+
+/* Drop zone */
+.drop-zone{
+  border:2px dashed var(--border);border-radius:var(--radius);padding:32px;text-align:center;
+  cursor:pointer;transition:all var(--transition);position:relative;
+}
+.drop-zone:hover,.drop-zone.dragover{border-color:var(--accent);background:rgba(74,125,255,0.04)}
+.drop-zone-icon{font-size:32px;margin-bottom:8px;display:block}
+.drop-zone-text{font-size:14px;color:var(--text-muted)}
+.drop-zone-text strong{color:var(--accent);cursor:pointer}
+.drop-zone input[type="file"]{display:none}
+
+/* Paste area */
+.paste-toggle{
+  display:inline-flex;align-items:center;gap:4px;margin-top:10px;padding:4px 0;
+  border:none;background:none;color:var(--text-muted);font-size:12px;cursor:pointer;
+  transition:color var(--transition);
+}
+.paste-toggle:hover{color:var(--text)}
+.paste-area{display:none;margin-top:10px}
+.paste-area.open{display:block}
+.paste-area textarea{
+  width:100%;height:120px;padding:10px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--input-bg);color:var(--text);font-family:var(--font-mono);font-size:12px;
+  resize:vertical;outline:none;transition:border-color var(--transition),background var(--transition);
+}
+.paste-area textarea:focus{border-color:var(--accent)}
+.paste-actions{display:flex;gap:8px;margin-top:8px;align-items:center}
+
+/* File info */
+.file-info{
+  display:none;align-items:center;gap:12px;padding:8px 12px;margin-top:10px;
+  background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--radius);font-size:13px;
+}
+.file-info.visible{display:flex}
+.file-info .fi-name{font-weight:600}
+.file-info .fi-meta{color:var(--text-muted)}
+
+/* Progress */
+.progress-wrap{display:none;margin-top:10px}
+.progress-wrap.visible{display:block}
+.progress-bar{width:100%;height:6px;background:var(--progress-bg);border-radius:3px;overflow:hidden}
+.progress-fill{height:100%;background:var(--progress-fill);border-radius:3px;width:0;transition:width 100ms}
+.progress-text{font-size:11px;color:var(--text-muted);margin-top:4px}
+
+/* ===== Summary Bar ===== */
+.summary-bar{
+  display:none;align-items:center;gap:16px;padding:8px 16px;
+  background:var(--toolbar-bg);border-bottom:1px solid var(--border);font-size:13px;
+  flex-shrink:0;flex-wrap:wrap;
+  transition:background var(--transition),border-color var(--transition);
+}
+.summary-bar.visible{display:flex}
+.summary-stat{display:flex;align-items:center;gap:4px}
+.summary-stat .label{color:var(--text-muted)}
+.summary-stat .value{font-weight:600}
+.summary-stat .value.clickable{color:var(--accent);cursor:pointer;text-decoration:underline}
+.summary-stat .value.clickable:hover{color:var(--accent-hover)}
+.summary-fields{color:var(--text-muted);flex:1;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary-actions{display:flex;gap:8px;margin-left:auto}
+.errors-toggle{
+  display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid var(--border);
+  border-radius:var(--radius);background:none;color:var(--text-muted);font-size:12px;cursor:pointer;
+  transition:all var(--transition);
+}
+.errors-toggle.active{background:var(--danger-bg);border-color:var(--danger-border);color:var(--danger)}
+
+/* ===== Data Area (main content) ===== */
+.data-area{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+
+/* ===== Table View ===== */
+.table-container{flex:1;overflow:auto;position:relative}
+.virtual-table{width:100%;border-collapse:collapse;table-layout:fixed}
+.virtual-table thead{position:sticky;top:0;z-index:10}
+.virtual-table th{
+  padding:8px 10px;background:var(--toolbar-bg);border-bottom:2px solid var(--border);
+  border-right:1px solid var(--border);font-size:12px;font-weight:600;text-align:left;
+  cursor:pointer;user-select:none;position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:background var(--transition);
+}
+.virtual-table th:hover{background:var(--bg-hover)}
+.virtual-table th .sort-arrow{margin-left:4px;font-size:10px;opacity:0.5}
+.virtual-table th.sorted .sort-arrow{opacity:1;color:var(--accent)}
+.virtual-table th .resize-handle{
+  position:absolute;right:0;top:0;bottom:0;width:4px;cursor:col-resize;
+  background:transparent;transition:background var(--transition);
+}
+.virtual-table th .resize-handle:hover,.virtual-table th .resize-handle.resizing{background:var(--resize-handle)}
+.virtual-table td{
+  padding:6px 10px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);
+  font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px;
+  cursor:default;transition:background var(--transition);
+}
+.virtual-table tr:nth-child(even) td{background:var(--bg-stripe)}
+.virtual-table tr:hover td{background:var(--bg-hover)}
+.virtual-table tr.invalid-row td{background:var(--danger-bg)}
+.virtual-table tr.invalid-row td.error-cell{color:var(--danger);font-style:italic;font-size:12px}
+.virtual-table .nested-badge{
+  display:inline-block;padding:1px 5px;border-radius:3px;background:var(--badge-bg);
+  color:var(--badge-text);font-size:11px;font-family:var(--font-mono);cursor:pointer;
+}
+.virtual-table .nested-badge:hover{background:var(--accent);color:#fff}
+
+/* ===== Cell Popover ===== */
+.cell-popover{
+  display:none;position:fixed;max-width:480px;max-height:320px;overflow:auto;
+  background:var(--cell-popover-bg);border:1px solid var(--cell-popover-border);
+  border-radius:var(--radius);padding:12px;font-family:var(--font-mono);font-size:12px;
+  white-space:pre-wrap;word-break:break-all;z-index:300;box-shadow:0 4px 16px rgba(0,0,0,0.2);
+}
+.cell-popover.visible{display:block}
+
+/* ===== Tree View ===== */
+.tree-container{flex:1;overflow:auto;padding:16px}
+.tree-nav{display:flex;align-items:center;gap:8px;padding:0 0 12px;border-bottom:1px solid var(--border);margin-bottom:12px;flex-wrap:wrap}
+.tree-nav .nav-label{font-size:13px;color:var(--text-muted)}
+.tree-nav input[type="number"]{
+  width:80px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--input-bg);color:var(--text);font-size:13px;text-align:center;outline:none;
+}
+.tree-nav input[type="number"]:focus{border-color:var(--accent)}
+.tree-nav .nav-total{font-size:12px;color:var(--text-muted)}
+.tree-actions{display:flex;gap:6px;margin-left:auto}
+
+.json-tree{font-family:var(--font-mono);font-size:13px;line-height:1.6}
+.json-tree ul{list-style:none;padding-left:20px}
+.json-tree>ul{padding-left:0}
+.json-tree li{position:relative}
+.json-tree .tree-key{color:var(--json-key);font-weight:500}
+.json-tree .tree-string{color:var(--json-string)}
+.json-tree .tree-number{color:var(--json-number)}
+.json-tree .tree-boolean{color:var(--json-bool)}
+.json-tree .tree-null{color:var(--json-null);font-style:italic}
+.json-tree .tree-bracket{color:var(--json-bracket)}
+.json-tree .tree-toggle{
+  display:inline-block;width:16px;cursor:pointer;user-select:none;color:var(--text-muted);
+  text-align:center;
+}
+.json-tree .tree-toggle:hover{color:var(--accent)}
+.json-tree .collapsed>ul{display:none}
+.json-tree .collapsed>.tree-toggle::after{content:''}
+
+/* ===== Raw View ===== */
+.raw-container{flex:1;overflow:auto;font-family:var(--font-mono);font-size:13px;line-height:1.7;position:relative}
+.raw-line{display:flex;min-height:22px}
+.raw-gutter{
+  flex-shrink:0;width:56px;padding:0 8px;text-align:right;
+  background:var(--gutter-bg);color:var(--gutter-text);user-select:none;font-size:12px;
+  border-right:1px solid var(--border);
+}
+.raw-content{flex:1;padding:0 12px;white-space:pre;overflow-x:auto}
+.raw-line.invalid{background:var(--raw-invalid-bg);border-left:3px solid var(--raw-invalid-border)}
+
+/* ===== Stats Modal ===== */
+.modal-backdrop{
+  display:none;position:fixed;inset:0;background:var(--modal-backdrop);z-index:500;
+  justify-content:center;align-items:center;
+}
+.modal-backdrop.visible{display:flex}
+.modal{
+  background:var(--bg-panel);border:1px solid var(--border);border-radius:8px;
+  width:90%;max-width:800px;max-height:80vh;display:flex;flex-direction:column;
+  box-shadow:0 8px 32px rgba(0,0,0,0.3);
+}
+.modal-header{
+  display:flex;align-items:center;justify-content:space-between;padding:14px 18px;
+  border-bottom:1px solid var(--border);
+}
+.modal-header h3{font-size:16px;font-weight:600}
+.modal-close{
+  width:28px;height:28px;border:none;background:none;color:var(--text-muted);
+  cursor:pointer;font-size:18px;border-radius:var(--radius);display:flex;align-items:center;justify-content:center;
+  transition:all var(--transition);
+}
+.modal-close:hover{background:var(--bg-hover);color:var(--text)}
+.modal-body{flex:1;overflow:auto;padding:16px 18px}
+.stats-table{width:100%;border-collapse:collapse;font-size:12px}
+.stats-table th{
+  padding:8px;text-align:left;border-bottom:2px solid var(--border);font-weight:600;
+  cursor:pointer;user-select:none;white-space:nowrap;
+}
+.stats-table th:hover{color:var(--accent)}
+.stats-table td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+.stats-table .type-dist{font-size:11px;color:var(--text-muted)}
+.stats-table .sample-values{font-family:var(--font-mono);font-size:11px;color:var(--text-muted);word-break:break-all}
+.stats-note{font-size:11px;color:var(--text-muted);margin-top:12px;font-style:italic}
+
+/* ===== Pagination ===== */
+.pagination{
+  display:flex;align-items:center;gap:8px;padding:8px 16px;
+  background:var(--toolbar-bg);border-top:1px solid var(--border);font-size:13px;flex-shrink:0;
+  transition:background var(--transition),border-color var(--transition);flex-wrap:wrap;
+}
+.pagination .page-info{color:var(--text-muted);white-space:nowrap}
+.pagination input[type="number"]{
+  width:60px;padding:4px 6px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--input-bg);color:var(--text);font-size:12px;text-align:center;outline:none;
+}
+.pagination input[type="number"]:focus{border-color:var(--accent)}
+.pagination select{
+  padding:4px 6px;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--input-bg);color:var(--text);font-size:12px;outline:none;
+}
+.pagination .page-size-label{color:var(--text-muted);font-size:12px;margin-left:auto;white-space:nowrap}
+
+/* ===== Theme Toggle ===== */
+.theme-btn{position:relative}
+.theme-btn .sun-icon{display:none}
+.theme-btn .moon-icon{display:none}
+[data-theme="light"] .theme-btn .moon-icon{display:block}
+[data-theme="dark"] .theme-btn .sun-icon{display:block}
+
+/* ===== Misc ===== */
+.hidden{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
+
+/* ===== Responsive ===== */
+@media(max-width:768px){
+  .toolbar{gap:6px;padding:6px 10px}
+  .toolbar-title{font-size:14px}
+  .search-wrap{max-width:200px}
+  .drop-zone{padding:20px}
+  .tree-container{padding:10px}
+  .pagination{gap:4px;padding:6px 10px}
+}
+</style>
+<script>
+(function(){
+  const stored=localStorage.getItem('jsonl-reader-theme');
+  const sys=window.matchMedia&&window.matchMedia('(prefers-color-scheme:dark)').matches;
+  document.documentElement.setAttribute('data-theme',stored||(sys?'dark':'light'));
+})();
+</script>
+</head>
+<body>
+
+<!-- ===== Toolbar ===== -->
+<div class="toolbar">
+  <div class="toolbar-left">
+    <span class="toolbar-title">JSONL Reader</span>
+    <div class="view-tabs" id="viewTabs">
+      <button class="view-tab active" data-view="table">Table</button>
+      <button class="view-tab" data-view="tree">Tree</button>
+      <button class="view-tab" data-view="raw">Raw</button>
+    </div>
+  </div>
+  <div class="toolbar-center">
+    <div class="search-wrap">
+      <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="text" id="searchInput" placeholder="Search... (field:value for specific)" autocomplete="off">
+      <span class="search-count" id="searchCount"></span>
+    </div>
+  </div>
+  <div class="toolbar-right">
+    <button class="btn" id="statsBtn" title="Field Statistics">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
+      Stats
+    </button>
+    <div class="dropdown" id="exportDropdown">
+      <button class="btn" id="exportBtn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Export
+      </button>
+      <div class="dropdown-menu">
+        <button class="dropdown-item" data-export="csv">Export as CSV</button>
+        <button class="dropdown-item" data-export="json">Export as JSON</button>
+        <button class="dropdown-item" data-export="jsonl">Export as JSONL</button>
+      </div>
+    </div>
+    <button class="btn-icon theme-btn" id="themeToggle" title="Toggle theme">
+      <svg class="sun-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      <svg class="moon-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- ===== Input Area ===== -->
+<div class="input-area" id="inputArea">
+  <div class="input-inner">
+    <div class="drop-zone" id="dropZone">
+      <span class="drop-zone-icon">📂</span>
+      <div class="drop-zone-text">Drop a JSONL file here or <strong id="browseBtn">browse</strong></div>
+      <input type="file" id="fileInput" accept=".jsonl,.ndjson,.json,.txt,.log">
+    </div>
+    <div class="file-info" id="fileInfo">
+      <span class="fi-name" id="fileName"></span>
+      <span class="fi-meta" id="fileMeta"></span>
+    </div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText"></div>
+    </div>
+    <button class="paste-toggle" id="pasteToggle">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+      Or paste raw JSONL
+    </button>
+    <div class="paste-area" id="pasteArea">
+      <textarea id="pasteInput" placeholder="Paste JSONL text here (one JSON object per line)..."></textarea>
+      <div class="paste-actions">
+        <button class="btn btn-accent" id="parseBtn">Parse</button>
+        <span style="font-size:12px;color:var(--text-muted)">Max ~50MB recommended</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Summary Bar ===== -->
+<div class="summary-bar" id="summaryBar">
+  <div class="summary-stat"><span class="label">Total:</span><span class="value" id="sumTotal">0</span></div>
+  <div class="summary-stat"><span class="label">Valid:</span><span class="value" id="sumValid" style="color:var(--success)">0</span></div>
+  <div class="summary-stat"><span class="label">Invalid:</span><span class="value clickable" id="sumInvalid" title="Click to filter invalid lines">0</span></div>
+  <div class="summary-stat"><span class="label">Fields:</span><span class="value" id="sumFields">0</span></div>
+  <div class="summary-actions">
+    <button class="errors-toggle" id="errorsToggle">Show errors only</button>
+    <button class="btn" id="reloadBtn" style="font-size:12px;padding:3px 8px">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      New file
+    </button>
+  </div>
+</div>
+
+<!-- ===== Data Area ===== -->
+<div class="data-area" id="dataArea">
+  <!-- Table View -->
+  <div class="table-container" id="tableView">
+    <table class="virtual-table" id="virtualTable">
+      <thead id="tableHead"><tr></tr></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+  <!-- Tree View -->
+  <div class="tree-container hidden" id="treeView">
+    <div class="tree-nav">
+      <span class="nav-label">Record</span>
+      <button class="btn" id="treeFirst" title="First">⟪</button>
+      <button class="btn" id="treePrev" title="Previous">‹</button>
+      <input type="number" id="treeIndex" value="1" min="1">
+      <button class="btn" id="treeNext" title="Next">›</button>
+      <button class="btn" id="treeLast" title="Last">⟫</button>
+      <span class="nav-total" id="treeTotal">of 0</span>
+      <div class="tree-actions">
+        <button class="btn" id="treeExpandAll">Expand all</button>
+        <button class="btn" id="treeCollapseAll">Collapse all</button>
+        <button class="btn" id="treeCopy" title="Copy record as JSON">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Copy
+        </button>
+      </div>
+    </div>
+    <div class="json-tree" id="treeContent"></div>
+  </div>
+  <!-- Raw View -->
+  <div class="raw-container hidden" id="rawView"></div>
+</div>
+
+<!-- ===== Pagination ===== -->
+<div class="pagination" id="pagination" style="display:none">
+  <button class="btn" id="pageFirst" title="First page">⟪</button>
+  <button class="btn" id="pagePrev" title="Previous page">‹</button>
+  <span class="page-info">Page</span>
+  <input type="number" id="pageInput" value="1" min="1">
+  <span class="page-info" id="pageTotal">of 1</span>
+  <button class="btn" id="pageNext" title="Next page">›</button>
+  <button class="btn" id="pageLast" title="Last page">⟫</button>
+  <span class="page-info" id="recordCount"></span>
+  <span class="page-size-label">Per page:</span>
+  <select id="pageSizeSelect">
+    <option value="100">100</option>
+    <option value="500">500</option>
+    <option value="1000" selected>1,000</option>
+    <option value="5000">5,000</option>
+  </select>
+</div>
+
+<!-- ===== Cell Popover ===== -->
+<div class="cell-popover" id="cellPopover"></div>
+
+<!-- ===== Stats Modal ===== -->
+<div class="modal-backdrop" id="statsModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Field Statistics</h3>
+      <button class="modal-close" id="statsClose">&times;</button>
+    </div>
+    <div class="modal-body" id="statsBody">
+      <p style="color:var(--text-muted)">Loading statistics...</p>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Main Script ===== -->
+<script>
+(function(){
+'use strict';
+
+/* ===== Web Worker (inline) ===== */
+const workerCode = `
+'use strict';
+let allRecords = [];
+let allLines = [];
+
+self.onmessage = function(e) {
+  const {type, payload} = e.data;
+  if (type === 'parse') parseBatch(payload);
+  else if (type === 'parseComplete') self.postMessage({type:'parseComplete', payload:{total:allRecords.length}});
+  else if (type === 'search') doSearch(payload);
+  else if (type === 'sort') doSort(payload);
+  else if (type === 'stats') computeStats(payload);
+  else if (type === 'getPage') getPage(payload);
+  else if (type === 'reset') { allRecords = []; allLines = []; }
+};
+
+function parseBatch(p) {
+  const lines = p.lines;
+  const startIdx = p.startIndex || allRecords.length;
+  const results = [];
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    if (!raw.trim()) continue;
+    let parsed = null, error = null, valid = true;
+    try { parsed = JSON.parse(raw); } catch(e) { error = e.message; valid = false; }
+    const rec = {index: startIdx + i, raw, parsed, valid, error};
+    results.push(rec);
+    allRecords.push(rec);
+    allLines.push(raw);
+  }
+  self.postMessage({type:'parseBatch', payload:{records:results, totalSoFar:allRecords.length}});
+}
+
+function doSearch(p) {
+  const query = (p.query||'').trim().toLowerCase();
+  const showErrorsOnly = p.showErrorsOnly || false;
+  if (!query && !showErrorsOnly) {
+    self.postMessage({type:'searchResult', payload:{indices:null, total:allRecords.length}});
+    return;
+  }
+  let fieldFilter = null, valueFilter = query;
+  const colonIdx = query.indexOf(':');
+  if (colonIdx > 0 && !query.startsWith(':')) {
+    fieldFilter = query.substring(0, colonIdx);
+    valueFilter = query.substring(colonIdx + 1);
+  }
+  const matched = [];
+  for (let i = 0; i < allRecords.length; i++) {
+    const rec = allRecords[i];
+    if (showErrorsOnly && rec.valid) continue;
+    if (!query) { if (showErrorsOnly && !rec.valid) matched.push(i); continue; }
+    if (!rec.valid) {
+      if (rec.raw.toLowerCase().includes(valueFilter)) matched.push(i);
+      continue;
+    }
+    if (fieldFilter) {
+      const val = getNestedValue(rec.parsed, fieldFilter);
+      if (val !== undefined && String(val).toLowerCase().includes(valueFilter)) matched.push(i);
+    } else {
+      if (JSON.stringify(rec.parsed).toLowerCase().includes(valueFilter)) matched.push(i);
+    }
+  }
+  self.postMessage({type:'searchResult', payload:{indices:matched, total:allRecords.length}});
+}
+
+function getNestedValue(obj, path) {
+  const parts = path.split('.');
+  let cur = obj;
+  for (const p of parts) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = cur[p];
+  }
+  return cur;
+}
+
+function doSort(p) {
+  const {indices, field, direction} = p;
+  const src = indices ? indices.map(i => allRecords[i]) : allRecords.slice();
+  src.sort((a, b) => {
+    let av = a.valid ? getNestedValue(a.parsed, field) : null;
+    let bv = b.valid ? getNestedValue(b.parsed, field) : null;
+    if (av == null && bv == null) return 0;
+    if (av == null) return 1;
+    if (bv == null) return -1;
+    if (typeof av === 'number' && typeof bv === 'number') return direction === 'asc' ? av - bv : bv - av;
+    av = String(av).toLowerCase();
+    bv = String(bv).toLowerCase();
+    if (av < bv) return direction === 'asc' ? -1 : 1;
+    if (av > bv) return direction === 'asc' ? 1 : -1;
+    return 0;
+  });
+  self.postMessage({type:'sortResult', payload:{indices:src.map(r => r.index)}});
+}
+
+function computeStats(p) {
+  const limit = p.limit || allRecords.length;
+  const records = allRecords.slice(0, limit);
+  const fieldMap = {};
+  for (const rec of records) {
+    if (!rec.valid) continue;
+    collectFields(rec.parsed, '', fieldMap);
+  }
+  const validCount = records.filter(r => r.valid).length;
+  const stats = [];
+  for (const [field, info] of Object.entries(fieldMap)) {
+    const typeEntries = Object.entries(info.types).sort((a,b) => b[1]-a[1]);
+    const typeDist = typeEntries.map(([t,c]) => t + ': ' + (c/validCount*100).toFixed(1) + '%').join(', ');
+    const nullCount = info.types['null'] || 0;
+    const missingCount = validCount - (info.count || 0);
+    const nullMissing = nullCount + missingCount;
+    stats.push({
+      field,
+      typeDist,
+      nullMissing,
+      nullMissingPct: (nullMissing/validCount*100).toFixed(1),
+      uniqueCount: info.uniqueValues ? info.uniqueValues.size : 0,
+      min: info.min,
+      max: info.max,
+      samples: info.uniqueValues ? Array.from(info.uniqueValues).slice(0, 5) : []
+    });
+  }
+  self.postMessage({type:'statsResult', payload:{stats, validCount, isPartial: limit < allRecords.length}});
+}
+
+function collectFields(obj, prefix, map) {
+  if (obj == null || typeof obj !== 'object') return;
+  const keys = Array.isArray(obj) ? obj.map((_,i)=>String(i)) : Object.keys(obj);
+  for (const key of keys) {
+    const fullKey = prefix ? prefix + '.' + key : key;
+    const val = obj[key];
+    const t = val === null ? 'null' : Array.isArray(val) ? 'array' : typeof val;
+    if (!map[fullKey]) map[fullKey] = {count:0, types:{}, uniqueValues:new Set(), min:undefined, max:undefined};
+    const entry = map[fullKey];
+    entry.count++;
+    entry.types[t] = (entry.types[t] || 0) + 1;
+    if (t === 'number') {
+      if (entry.min === undefined || val < entry.min) entry.min = val;
+      if (entry.max === undefined || val > entry.max) entry.max = val;
+    }
+    if (entry.uniqueValues.size < 1000 && (t === 'string' || t === 'number' || t === 'boolean')) {
+      entry.uniqueValues.add(val);
+    }
+    if (t === 'object' || t === 'array') {
+      const depth = fullKey.split('.').length;
+      if (depth < 3) collectFields(val, fullKey, map);
+    }
+  }
+}
+`;
+let worker;
+function createWorker() {
+  const blob = new Blob([workerCode], {type: 'application/javascript'});
+  worker = new Worker(URL.createObjectURL(blob));
+  return worker;
+}
+
+/* ===== State ===== */
+let records = [];
+let columns = [];
+let currentView = 'table';
+let currentPage = 1;
+let pageSize = 1000;
+let totalRecords = 0;
+let validCount = 0;
+let invalidCount = 0;
+let filteredIndices = null;
+let sortField = null;
+let sortDir = 'asc';
+let showErrorsOnly = false;
+let searchQuery = '';
+let isLoading = false;
+
+/* ===== DOM References ===== */
+const $ = id => document.getElementById(id);
+const viewTabs = $('viewTabs');
+const searchInput = $('searchInput');
+const searchCount = $('searchCount');
+const statsBtn = $('statsBtn');
+const exportDropdown = $('exportDropdown');
+const exportBtn = $('exportBtn');
+const themeToggle = $('themeToggle');
+const inputArea = $('inputArea');
+const dropZone = $('dropZone');
+const browseBtn = $('browseBtn');
+const fileInput = $('fileInput');
+const fileInfo = $('fileInfo');
+const fileName = $('fileName');
+const fileMeta = $('fileMeta');
+const progressWrap = $('progressWrap');
+const progressFill = $('progressFill');
+const progressText = $('progressText');
+const pasteToggle = $('pasteToggle');
+const pasteArea = $('pasteArea');
+const pasteInput = $('pasteInput');
+const parseBtn = $('parseBtn');
+const summaryBar = $('summaryBar');
+const sumTotal = $('sumTotal');
+const sumValid = $('sumValid');
+const sumInvalid = $('sumInvalid');
+const sumFields = $('sumFields');
+const errorsToggle = $('errorsToggle');
+const reloadBtn = $('reloadBtn');
+const dataArea = $('dataArea');
+const tableView = $('tableView');
+const tableHead = $('tableHead');
+const tableBody = $('tableBody');
+const treeView = $('treeView');
+const treeIndex = $('treeIndex');
+const treeTotal = $('treeTotal');
+const treeContent = $('treeContent');
+const rawView = $('rawView');
+const pagination = $('pagination');
+const pageInput = $('pageInput');
+const pageTotal = $('pageTotal');
+const pageSizeSelect = $('pageSizeSelect');
+const recordCount = $('recordCount');
+const cellPopover = $('cellPopover');
+const statsModal = $('statsModal');
+const statsBody = $('statsBody');
+const statsClose = $('statsClose');
+
+/* ===== Theme ===== */
+themeToggle.addEventListener('click', () => {
+  const html = document.documentElement;
+  const current = html.getAttribute('data-theme');
+  const next = current === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  localStorage.setItem('jsonl-reader-theme', next);
+});
+
+/* ===== View Switching ===== */
+viewTabs.addEventListener('click', e => {
+  const tab = e.target.closest('.view-tab');
+  if (!tab) return;
+  viewTabs.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+  tab.classList.add('active');
+  currentView = tab.dataset.view;
+  tableView.classList.toggle('hidden', currentView !== 'table');
+  treeView.classList.toggle('hidden', currentView !== 'tree');
+  rawView.classList.toggle('hidden', currentView !== 'raw');
+  pagination.style.display = (currentView === 'tree' || totalRecords === 0) ? 'none' : 'flex';
+  if (totalRecords > 0) renderCurrentView();
+});
+
+/* ===== Export Dropdown ===== */
+exportBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  exportDropdown.classList.toggle('open');
+});
+document.addEventListener('click', () => exportDropdown.classList.remove('open'));
+exportDropdown.querySelectorAll('.dropdown-item').forEach(item => {
+  item.addEventListener('click', () => {
+    exportDropdown.classList.remove('open');
+    doExport(item.dataset.export);
+  });
+});
+
+/* ===== File Input ===== */
+browseBtn.addEventListener('click', () => fileInput.click());
+dropZone.addEventListener('click', e => { if (e.target === dropZone || e.target.closest('.drop-zone-text') || e.target.closest('.drop-zone-icon')) fileInput.click(); });
+fileInput.addEventListener('change', e => { if (e.target.files[0]) loadFile(e.target.files[0]); });
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+
+/* Paste */
+pasteToggle.addEventListener('click', () => {
+  pasteArea.classList.toggle('open');
+});
+parseBtn.addEventListener('click', () => {
+  const text = pasteInput.value;
+  if (!text.trim()) return;
+  if (text.length > 50 * 1024 * 1024) {
+    if (!confirm('This text is over 50MB. Processing may be slow. Continue?')) return;
+  }
+  resetState();
+  const lines = text.split('\n');
+  showProgress(true);
+  sendLinesToWorker(lines, 0, lines.length);
+});
+
+/* Reload */
+reloadBtn.addEventListener('click', () => {
+  resetState();
+  inputArea.classList.remove('collapsed');
+  summaryBar.classList.remove('visible');
+  pagination.style.display = 'none';
+  searchInput.value = '';
+  searchCount.textContent = '';
+});
+
+/* ===== File Loading (Streaming) ===== */
+function loadFile(file) {
+  resetState();
+  fileName.textContent = file.name;
+  fileMeta.textContent = formatBytes(file.size);
+  fileInfo.classList.add('visible');
+  showProgress(true);
+
+  const CHUNK_SIZE = 4 * 1024 * 1024; // 4MB chunks
+  let offset = 0;
+  let remainder = '';
+  let lineCount = 0;
+  const reader = new FileReader();
+
+  function readNextChunk() {
+    if (offset >= file.size) {
+      if (remainder.trim()) {
+        sendLinesToWorker([remainder], lineCount, lineCount + 1);
+        lineCount++;
+      }
+      finishLoading(file);
+      return;
+    }
+    const slice = file.slice(offset, Math.min(offset + CHUNK_SIZE, file.size));
+    reader.readAsText(slice);
+  }
+
+  reader.onload = function(e) {
+    const text = remainder + e.target.result;
+    const lines = text.split('\n');
+    remainder = lines.pop() || '';
+    if (lines.length > 0) {
+      sendLinesToWorker(lines, lineCount, lineCount + lines.length);
+      lineCount += lines.length;
+    }
+    offset += CHUNK_SIZE;
+    const pct = Math.min(100, (offset / file.size) * 100);
+    progressFill.style.width = pct + '%';
+    progressText.textContent = `${pct.toFixed(0)}% — ${lineCount.toLocaleString()} lines parsed`;
+    setTimeout(readNextChunk, 0);
+  };
+
+  reader.onerror = function() {
+    progressText.textContent = 'Error reading file: ' + (reader.error ? reader.error.message : 'Unknown');
+  };
+
+  readNextChunk();
+}
+
+function showProgress(show) {
+  progressWrap.classList.toggle('visible', show);
+  if (show) { progressFill.style.width = '0'; progressText.textContent = 'Parsing...'; }
+}
+
+function finishLoading(file) {
+  progressFill.style.width = '100%';
+  progressText.textContent = 'Done — ' + totalRecords.toLocaleString() + ' lines';
+  setTimeout(() => showProgress(false), 1000);
+  if (file) fileMeta.textContent = formatBytes(file.size) + ' · ' + totalRecords.toLocaleString() + ' lines';
+  inputArea.classList.add('collapsed');
+  summaryBar.classList.add('visible');
+  updateSummary();
+  if (currentView !== 'tree') pagination.style.display = 'flex';
+  renderCurrentView();
+}
+
+/* ===== Worker Communication ===== */
+function sendLinesToWorker(lines, start, end) {
+  worker.postMessage({type:'parse', payload:{lines, startIndex:start}});
+}
+
+function initWorker() {
+  if (worker) worker.terminate();
+  worker = createWorker();
+  worker.onmessage = function(e) {
+    const {type, payload} = e.data;
+    if (type === 'parseBatch') {
+      for (const rec of payload.records) {
+        records.push(rec);
+        if (rec.valid) {
+          validCount++;
+          if (rec.parsed && typeof rec.parsed === 'object') extractColumns(rec.parsed, '', 0);
+        } else {
+          invalidCount++;
+        }
+      }
+      totalRecords = records.length;
+    }
+    else if (type === 'searchResult') handleSearchResult(payload);
+    else if (type === 'sortResult') handleSortResult(payload);
+    else if (type === 'statsResult') handleStatsResult(payload);
+  };
+}
+
+/* ===== Column Detection ===== */
+const columnSet = new Set();
+function extractColumns(obj, prefix, depth) {
+  if (depth >= 3 || obj == null || typeof obj !== 'object') return;
+  const keys = Array.isArray(obj) ? [] : Object.keys(obj);
+  for (const key of keys) {
+    const fullKey = prefix ? prefix + '.' + key : key;
+    const val = obj[key];
+    if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+      extractColumns(val, fullKey, depth + 1);
+    } else {
+      if (!columnSet.has(fullKey)) {
+        columnSet.add(fullKey);
+        columns.push(fullKey);
+      }
+    }
+  }
+}
+
+/* ===== Reset ===== */
+function resetState() {
+  records = [];
+  columns = [];
+  columnSet.clear();
+  totalRecords = 0;
+  validCount = 0;
+  invalidCount = 0;
+  filteredIndices = null;
+  sortField = null;
+  sortDir = 'asc';
+  showErrorsOnly = false;
+  currentPage = 1;
+  searchQuery = '';
+  errorsToggle.classList.remove('active');
+  tableHead.querySelector('tr').innerHTML = '';
+  tableBody.innerHTML = '';
+  treeContent.innerHTML = '';
+  rawView.innerHTML = '';
+  fileInfo.classList.remove('visible');
+  initWorker();
+}
+
+/* ===== Summary ===== */
+function updateSummary() {
+  sumTotal.textContent = totalRecords.toLocaleString();
+  sumValid.textContent = validCount.toLocaleString();
+  sumInvalid.textContent = invalidCount.toLocaleString();
+  sumInvalid.style.color = invalidCount > 0 ? 'var(--danger)' : 'var(--text-muted)';
+  sumFields.textContent = columns.length.toLocaleString();
+}
+
+/* ===== Search ===== */
+let searchTimer;
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchQuery = searchInput.value;
+    currentPage = 1;
+    worker.postMessage({type:'search', payload:{query:searchQuery, showErrorsOnly}});
+  }, 300);
+});
+
+sumInvalid.addEventListener('click', () => {
+  showErrorsOnly = !showErrorsOnly;
+  errorsToggle.classList.toggle('active', showErrorsOnly);
+  currentPage = 1;
+  worker.postMessage({type:'search', payload:{query:searchQuery, showErrorsOnly}});
+});
+
+errorsToggle.addEventListener('click', () => {
+  showErrorsOnly = !showErrorsOnly;
+  errorsToggle.classList.toggle('active', showErrorsOnly);
+  currentPage = 1;
+  worker.postMessage({type:'search', payload:{query:searchQuery, showErrorsOnly}});
+});
+
+function handleSearchResult(payload) {
+  filteredIndices = payload.indices;
+  const showing = filteredIndices ? filteredIndices.length : totalRecords;
+  if (searchQuery || showErrorsOnly) {
+    searchCount.textContent = showing.toLocaleString() + ' of ' + totalRecords.toLocaleString();
+  } else {
+    searchCount.textContent = '';
+  }
+  if (sortField) {
+    worker.postMessage({type:'sort', payload:{indices:filteredIndices, field:sortField, direction:sortDir}});
+  } else {
+    renderCurrentView();
+    updatePagination();
+  }
+}
+
+/* ===== Sort ===== */
+function handleSortResult(payload) {
+  filteredIndices = payload.indices;
+  renderCurrentView();
+  updatePagination();
+}
+
+/* ===== Pagination ===== */
+function getWorkingSet() {
+  if (filteredIndices) return filteredIndices;
+  return null;
+}
+
+function getPageRecords() {
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  const start = (currentPage - 1) * pageSize;
+  const end = Math.min(start + pageSize, total);
+  const result = [];
+  for (let i = start; i < end; i++) {
+    const idx = ws ? ws[i] : i;
+    result.push(records[idx]);
+  }
+  return result;
+}
+
+function getTotalPages() {
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  return Math.max(1, Math.ceil(total / pageSize));
+}
+
+function updatePagination() {
+  const tp = getTotalPages();
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  pageTotal.textContent = 'of ' + tp.toLocaleString();
+  pageInput.value = currentPage;
+  pageInput.max = tp;
+  recordCount.textContent = total.toLocaleString() + ' records';
+}
+
+pageSizeSelect.addEventListener('change', () => {
+  pageSize = parseInt(pageSizeSelect.value);
+  currentPage = 1;
+  renderCurrentView();
+  updatePagination();
+});
+
+$('pageFirst').addEventListener('click', () => { currentPage = 1; renderCurrentView(); updatePagination(); });
+$('pagePrev').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderCurrentView(); updatePagination(); } });
+$('pageNext').addEventListener('click', () => { if (currentPage < getTotalPages()) { currentPage++; renderCurrentView(); updatePagination(); } });
+$('pageLast').addEventListener('click', () => { currentPage = getTotalPages(); renderCurrentView(); updatePagination(); });
+pageInput.addEventListener('change', () => {
+  let v = parseInt(pageInput.value);
+  if (isNaN(v) || v < 1) v = 1;
+  if (v > getTotalPages()) v = getTotalPages();
+  currentPage = v;
+  renderCurrentView();
+  updatePagination();
+});
+
+/* ===== Render Current View ===== */
+function renderCurrentView() {
+  if (currentView === 'table') renderTable();
+  else if (currentView === 'tree') renderTree();
+  else if (currentView === 'raw') renderRaw();
+}
+
+/* ===== Table View ===== */
+let colWidths = {};
+let resizing = null;
+
+function renderTable() {
+  const pageRecs = getPageRecords();
+  const headerRow = tableHead.querySelector('tr');
+  headerRow.innerHTML = '';
+
+  const displayCols = columns.length > 0 ? columns : ['(no fields)'];
+
+  displayCols.forEach(col => {
+    const th = document.createElement('th');
+    th.textContent = col;
+    th.title = col;
+    if (colWidths[col]) th.style.width = colWidths[col] + 'px';
+    if (sortField === col) {
+      th.classList.add('sorted');
+      const arrow = document.createElement('span');
+      arrow.className = 'sort-arrow';
+      arrow.textContent = sortDir === 'asc' ? '▲' : '▼';
+      th.appendChild(arrow);
+    } else {
+      const arrow = document.createElement('span');
+      arrow.className = 'sort-arrow';
+      arrow.textContent = '▲';
+      th.appendChild(arrow);
+    }
+    th.addEventListener('click', e => {
+      if (e.target.classList.contains('resize-handle')) return;
+      if (sortField === col) {
+        sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortField = col;
+        sortDir = 'asc';
+      }
+      worker.postMessage({type:'sort', payload:{indices: filteredIndices, field:sortField, direction:sortDir}});
+    });
+
+    const handle = document.createElement('div');
+    handle.className = 'resize-handle';
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      resizing = {th, col, startX:e.clientX, startW:th.offsetWidth};
+      handle.classList.add('resizing');
+      document.addEventListener('mousemove', onResizeMove);
+      document.addEventListener('mouseup', onResizeEnd);
+    });
+    th.appendChild(handle);
+    headerRow.appendChild(th);
+  });
+
+  // Virtual scrolling: render visible rows
+  const frag = document.createDocumentFragment();
+  for (const rec of pageRecs) {
+    const tr = document.createElement('tr');
+    if (!rec.valid) {
+      tr.className = 'invalid-row';
+      const tdRaw = document.createElement('td');
+      tdRaw.colSpan = displayCols.length;
+      tdRaw.className = 'error-cell';
+      tdRaw.textContent = '⚠ ' + rec.raw.substring(0, 200) + (rec.error ? ' — ' + rec.error : '');
+      tdRaw.title = rec.raw;
+      tr.appendChild(tdRaw);
+    } else {
+      for (const col of displayCols) {
+        const td = document.createElement('td');
+        const val = getNestedValue(rec.parsed, col);
+        if (val === undefined || val === null) {
+          td.textContent = val === null ? 'null' : '';
+          td.style.color = 'var(--json-null)';
+        } else if (typeof val === 'object') {
+          const badge = document.createElement('span');
+          badge.className = 'nested-badge';
+          badge.textContent = Array.isArray(val) ? '[…]' : '{…}';
+          badge.addEventListener('click', e => showPopover(e, JSON.stringify(val, null, 2)));
+          td.appendChild(badge);
+        } else {
+          td.textContent = String(val);
+          td.title = String(val);
+        }
+        td.addEventListener('click', e => {
+          if (e.target.classList.contains('nested-badge')) return;
+          const display = val === undefined ? '' : (typeof val === 'object' ? JSON.stringify(val, null, 2) : String(val));
+          showPopover(e, display);
+        });
+        tr.appendChild(td);
+      }
+    }
+    frag.appendChild(tr);
+  }
+  tableBody.innerHTML = '';
+  tableBody.appendChild(frag);
+}
+
+function onResizeMove(e) {
+  if (!resizing) return;
+  const diff = e.clientX - resizing.startX;
+  const newW = Math.max(50, resizing.startW + diff);
+  resizing.th.style.width = newW + 'px';
+  colWidths[resizing.col] = newW;
+}
+
+function onResizeEnd() {
+  if (resizing) resizing.th.querySelector('.resize-handle').classList.remove('resizing');
+  resizing = null;
+  document.removeEventListener('mousemove', onResizeMove);
+  document.removeEventListener('mouseup', onResizeEnd);
+}
+
+function getNestedValue(obj, path) {
+  const parts = path.split('.');
+  let cur = obj;
+  for (const p of parts) {
+    if (cur == null || typeof cur !== 'object') return undefined;
+    cur = Array.isArray(cur) ? cur[parseInt(p)] : cur[p];
+  }
+  return cur;
+}
+
+/* ===== Cell Popover ===== */
+function showPopover(e, text) {
+  if (!text && text !== 0) return;
+  cellPopover.textContent = String(text);
+  cellPopover.classList.add('visible');
+  const rect = e.target.getBoundingClientRect();
+  let top = rect.bottom + 6;
+  let left = rect.left;
+  if (top + 320 > window.innerHeight) top = rect.top - 320 - 6;
+  if (left + 480 > window.innerWidth) left = window.innerWidth - 490;
+  cellPopover.style.top = Math.max(0, top) + 'px';
+  cellPopover.style.left = Math.max(0, left) + 'px';
+}
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('.cell-popover') && !e.target.closest('.nested-badge')) {
+    cellPopover.classList.remove('visible');
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') cellPopover.classList.remove('visible');
+});
+
+/* ===== Tree View ===== */
+let treeCurrentIdx = 0;
+
+function renderTree() {
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  treeTotal.textContent = 'of ' + total.toLocaleString();
+  treeIndex.max = total;
+  if (total === 0) { treeContent.innerHTML = '<p style="color:var(--text-muted)">No records to display</p>'; return; }
+  if (treeCurrentIdx >= total) treeCurrentIdx = total - 1;
+  if (treeCurrentIdx < 0) treeCurrentIdx = 0;
+  treeIndex.value = treeCurrentIdx + 1;
+
+  const idx = ws ? ws[treeCurrentIdx] : treeCurrentIdx;
+  const rec = records[idx];
+  if (!rec) return;
+
+  if (!rec.valid) {
+    treeContent.innerHTML = '<div style="padding:12px;background:var(--danger-bg);border-radius:var(--radius);border:1px solid var(--danger-border)"><strong style="color:var(--danger)">Invalid JSON</strong><pre style="margin-top:8px;white-space:pre-wrap;font-family:var(--font-mono);font-size:12px">' + escapeHtml(rec.raw) + '</pre><p style="margin-top:6px;font-size:12px;color:var(--danger)">' + escapeHtml(rec.error || '') + '</p></div>';
+    return;
+  }
+
+  treeContent.innerHTML = '';
+  const tree = buildTree(rec.parsed);
+  treeContent.appendChild(tree);
+}
+
+function buildTree(data) {
+  const ul = document.createElement('ul');
+  if (data === null || typeof data !== 'object') {
+    const li = document.createElement('li');
+    li.appendChild(createValueSpan(data));
+    ul.appendChild(li);
+    return ul;
+  }
+  const entries = Array.isArray(data) ? data.map((v, i) => [i, v]) : Object.entries(data);
+  for (const [key, val] of entries) {
+    const li = document.createElement('li');
+    if (val !== null && typeof val === 'object') {
+      const toggle = document.createElement('span');
+      toggle.className = 'tree-toggle';
+      toggle.textContent = '▾';
+      toggle.addEventListener('click', () => {
+        li.classList.toggle('collapsed');
+        toggle.textContent = li.classList.contains('collapsed') ? '▸' : '▾';
+      });
+      li.appendChild(toggle);
+      const keySpan = document.createElement('span');
+      keySpan.className = 'tree-key';
+      keySpan.textContent = key;
+      li.appendChild(keySpan);
+      const bracket = document.createElement('span');
+      bracket.className = 'tree-bracket';
+      bracket.textContent = Array.isArray(val) ? ' [' : ' {';
+      li.appendChild(bracket);
+      li.appendChild(buildTree(val));
+      const closeBracket = document.createElement('span');
+      closeBracket.className = 'tree-bracket';
+      closeBracket.textContent = Array.isArray(val) ? ']' : '}';
+      li.appendChild(closeBracket);
+    } else {
+      const spacer = document.createElement('span');
+      spacer.style.display = 'inline-block';
+      spacer.style.width = '16px';
+      li.appendChild(spacer);
+      const keySpan = document.createElement('span');
+      keySpan.className = 'tree-key';
+      keySpan.textContent = key + ': ';
+      li.appendChild(keySpan);
+      li.appendChild(createValueSpan(val));
+    }
+    ul.appendChild(li);
+  }
+  return ul;
+}
+
+function createValueSpan(val) {
+  const span = document.createElement('span');
+  if (val === null) { span.className = 'tree-null'; span.textContent = 'null'; }
+  else if (typeof val === 'string') { span.className = 'tree-string'; span.textContent = '"' + val + '"'; }
+  else if (typeof val === 'number') { span.className = 'tree-number'; span.textContent = val; }
+  else if (typeof val === 'boolean') { span.className = 'tree-boolean'; span.textContent = val; }
+  else { span.textContent = String(val); }
+  return span;
+}
+
+$('treeFirst').addEventListener('click', () => { treeCurrentIdx = 0; renderTree(); });
+$('treePrev').addEventListener('click', () => { if (treeCurrentIdx > 0) { treeCurrentIdx--; renderTree(); } });
+$('treeNext').addEventListener('click', () => { const t = (getWorkingSet() ? getWorkingSet().length : totalRecords); if (treeCurrentIdx < t - 1) { treeCurrentIdx++; renderTree(); } });
+$('treeLast').addEventListener('click', () => { treeCurrentIdx = (getWorkingSet() ? getWorkingSet().length : totalRecords) - 1; renderTree(); });
+treeIndex.addEventListener('change', () => {
+  let v = parseInt(treeIndex.value);
+  const t = getWorkingSet() ? getWorkingSet().length : totalRecords;
+  if (isNaN(v) || v < 1) v = 1;
+  if (v > t) v = t;
+  treeCurrentIdx = v - 1;
+  renderTree();
+});
+
+$('treeExpandAll').addEventListener('click', () => {
+  treeContent.querySelectorAll('.collapsed').forEach(el => {
+    el.classList.remove('collapsed');
+    const toggle = el.querySelector('.tree-toggle');
+    if (toggle) toggle.textContent = '▾';
+  });
+});
+
+$('treeCollapseAll').addEventListener('click', () => {
+  treeContent.querySelectorAll('li').forEach(el => {
+    if (el.querySelector('ul')) {
+      el.classList.add('collapsed');
+      const toggle = el.querySelector('.tree-toggle');
+      if (toggle) toggle.textContent = '▸';
+    }
+  });
+});
+
+$('treeCopy').addEventListener('click', () => {
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  if (total === 0) return;
+  const idx = ws ? ws[treeCurrentIdx] : treeCurrentIdx;
+  const rec = records[idx];
+  if (!rec) return;
+  const text = rec.valid ? JSON.stringify(rec.parsed, null, 2) : rec.raw;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = $('treeCopy');
+    const orig = btn.innerHTML;
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.innerHTML = orig, 1500);
+  }).catch(() => {});
+});
+
+/* ===== Raw View ===== */
+function renderRaw() {
+  const pageRecs = getPageRecords();
+  const frag = document.createDocumentFragment();
+  for (const rec of pageRecs) {
+    const div = document.createElement('div');
+    div.className = 'raw-line' + (rec.valid ? '' : ' invalid');
+    const gutter = document.createElement('span');
+    gutter.className = 'raw-gutter';
+    gutter.textContent = rec.index + 1;
+    const content = document.createElement('span');
+    content.className = 'raw-content';
+    if (rec.valid) {
+      content.innerHTML = syntaxHighlight(rec.raw);
+    } else {
+      content.textContent = rec.raw;
+    }
+    div.appendChild(gutter);
+    div.appendChild(content);
+    frag.appendChild(div);
+  }
+  rawView.innerHTML = '';
+  rawView.appendChild(frag);
+}
+
+function syntaxHighlight(json) {
+  return json.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/("(\\u[\da-fA-F]{4}|\\[^u]|[^\\"])*"(\s*:)?)/g, function(match) {
+      let cls = 'tree-string';
+      if (match.endsWith(':')) { cls = 'tree-key'; match = match.slice(0, -1) + ':'; }
+      return '<span class="' + cls + '">' + match + '</span>';
+    })
+    .replace(/\b(true|false)\b/g, '<span class="tree-boolean">$1</span>')
+    .replace(/\bnull\b/g, '<span class="tree-null">null</span>')
+    .replace(/\b(-?\d+\.?\d*([eE][+-]?\d+)?)\b/g, '<span class="tree-number">$1</span>');
+}
+
+/* ===== Stats ===== */
+statsBtn.addEventListener('click', () => {
+  statsModal.classList.add('visible');
+  statsBody.innerHTML = '<p style="color:var(--text-muted)">Computing statistics...</p>';
+  const limit = totalRecords > 100000 ? 100000 : totalRecords;
+  worker.postMessage({type:'stats', payload:{limit}});
+});
+statsClose.addEventListener('click', () => statsModal.classList.remove('visible'));
+statsModal.addEventListener('click', e => { if (e.target === statsModal) statsModal.classList.remove('visible'); });
+
+function handleStatsResult(payload) {
+  const {stats, validCount: vc, isPartial} = payload;
+  if (stats.length === 0) {
+    statsBody.innerHTML = '<p style="color:var(--text-muted)">No valid records to analyze.</p>';
+    return;
+  }
+  let html = '<table class="stats-table"><thead><tr><th data-sort="field">Field</th><th data-sort="typeDist">Type Distribution</th><th data-sort="nullMissing">Null/Missing</th><th data-sort="uniqueCount">Unique</th><th data-sort="min">Min</th><th data-sort="max">Max</th><th>Samples</th></tr></thead><tbody>';
+  for (const s of stats) {
+    html += '<tr>';
+    html += '<td style="font-family:var(--font-mono);font-size:12px;font-weight:500">' + escapeHtml(s.field) + '</td>';
+    html += '<td class="type-dist">' + escapeHtml(s.typeDist) + '</td>';
+    html += '<td>' + s.nullMissing + ' (' + s.nullMissingPct + '%)</td>';
+    html += '<td>' + s.uniqueCount.toLocaleString() + '</td>';
+    html += '<td>' + (s.min !== undefined ? s.min : '—') + '</td>';
+    html += '<td>' + (s.max !== undefined ? s.max : '—') + '</td>';
+    html += '<td class="sample-values">' + s.samples.map(v => escapeHtml(String(v))).join(', ') + '</td>';
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  if (isPartial) html += '<p class="stats-note">Statistics computed on first 100,000 records (partial dataset).</p>';
+  statsBody.innerHTML = html;
+
+  // Sortable stats headers
+  statsBody.querySelectorAll('th[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const key = th.dataset.sort;
+      const tbody = statsBody.querySelector('tbody');
+      const rows = Array.from(tbody.querySelectorAll('tr'));
+      const dir = th.classList.contains('asc') ? 'desc' : 'asc';
+      statsBody.querySelectorAll('th').forEach(h => h.classList.remove('asc','desc'));
+      th.classList.add(dir);
+      rows.sort((a, b) => {
+        const ac = a.children[getColIdx(key)].textContent;
+        const bc = b.children[getColIdx(key)].textContent;
+        const an = parseFloat(ac), bn = parseFloat(bc);
+        if (!isNaN(an) && !isNaN(bn)) return dir === 'asc' ? an - bn : bn - an;
+        return dir === 'asc' ? ac.localeCompare(bc) : bc.localeCompare(ac);
+      });
+      rows.forEach(r => tbody.appendChild(r));
+    });
+  });
+
+  function getColIdx(key) {
+    const map = {field:0,typeDist:1,nullMissing:2,uniqueCount:3,min:4,max:5};
+    return map[key] || 0;
+  }
+}
+
+/* ===== Export ===== */
+function doExport(format) {
+  const ws = getWorkingSet();
+  const total = ws ? ws.length : totalRecords;
+  if (total === 0) return;
+
+  const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  let blob, filename;
+
+  if (format === 'jsonl') {
+    const parts = [];
+    for (let i = 0; i < total; i++) {
+      const idx = ws ? ws[i] : i;
+      const rec = records[idx];
+      parts.push(rec.valid ? JSON.stringify(rec.parsed) : rec.raw);
+    }
+    blob = new Blob([parts.join('\n')], {type:'application/x-jsonlines'});
+    filename = 'jsonl-export-' + ts + '.jsonl';
+  }
+  else if (format === 'json') {
+    const arr = [];
+    for (let i = 0; i < total; i++) {
+      const idx = ws ? ws[i] : i;
+      const rec = records[idx];
+      if (rec.valid) arr.push(rec.parsed);
+    }
+    blob = new Blob([JSON.stringify(arr, null, 2)], {type:'application/json'});
+    filename = 'jsonl-export-' + ts + '.json';
+  }
+  else if (format === 'csv') {
+    const rows = [columns.join(',')];
+    for (let i = 0; i < total; i++) {
+      const idx = ws ? ws[i] : i;
+      const rec = records[idx];
+      if (!rec.valid) continue;
+      const row = columns.map(col => {
+        const val = getNestedValue(rec.parsed, col);
+        if (val === undefined || val === null) return '';
+        const str = typeof val === 'object' ? JSON.stringify(val) : String(val);
+        return '"' + str.replace(/"/g, '""') + '"';
+      });
+      rows.push(row.join(','));
+    }
+    blob = new Blob([rows.join('\n')], {type:'text/csv'});
+    filename = 'jsonl-export-' + ts + '.csv';
+  }
+
+  if (blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+}
+
+/* ===== Utilities ===== */
+function formatBytes(bytes) {
+  if (bytes === 0) return '0 B';
+  const k = 1024, sizes = ['B','KB','MB','GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+/* ===== Init ===== */
+initWorker();
+
+})();
+</script>
+</body>
+</html>
