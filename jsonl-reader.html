@@ -710,6 +710,10 @@ let sortDir = 'asc';
 let showErrorsOnly = false;
 let searchQuery = '';
 let isLoading = false;
+let pendingParseBatches = 0;
+let fileReadDone = false;
+let finalized = false;
+let finalizeFileRef = null;
 
 /* ===== DOM References ===== */
 const $ = id => document.getElementById(id);
@@ -820,9 +824,12 @@ parseBtn.addEventListener('click', () => {
     if (!confirm('This text is over 50MB. Processing may be slow. Continue?')) return;
   }
   resetState();
+  finalizeFileRef = null;
+  fileReadDone = true;
   const lines = text.split('\n');
   showProgress(true);
   sendLinesToWorker(lines, 0, lines.length);
+  tryFinalizeLoading();
 });
 
 /* Reload */
@@ -838,6 +845,7 @@ reloadBtn.addEventListener('click', () => {
 /* ===== File Loading (Streaming) ===== */
 function loadFile(file) {
   resetState();
+  finalizeFileRef = file;
   fileName.textContent = file.name;
   fileMeta.textContent = formatBytes(file.size);
   fileInfo.classList.add('visible');
@@ -855,7 +863,8 @@ function loadFile(file) {
         sendLinesToWorker([remainder], lineCount, lineCount + 1);
         lineCount++;
       }
-      finishLoading(file);
+      fileReadDone = true;
+      tryFinalizeLoading();
       return;
     }
     const slice = file.slice(offset, Math.min(offset + CHUNK_SIZE, file.size));
@@ -890,6 +899,8 @@ function showProgress(show) {
 }
 
 function finishLoading(file) {
+  if (finalized) return;
+  finalized = true;
   progressFill.style.width = '100%';
   progressText.textContent = 'Done — ' + totalRecords.toLocaleString() + ' lines';
   setTimeout(() => showProgress(false), 1000);
@@ -903,7 +914,15 @@ function finishLoading(file) {
 
 /* ===== Worker Communication ===== */
 function sendLinesToWorker(lines, start, end) {
+  pendingParseBatches++;
   worker.postMessage({type:'parse', payload:{lines, startIndex:start}});
+}
+
+function tryFinalizeLoading() {
+  if (!fileReadDone) return;
+  if (pendingParseBatches > 0) return;
+  if (finalized) return;
+  finishLoading(finalizeFileRef);
 }
 
 function initWorker() {
@@ -912,6 +931,7 @@ function initWorker() {
   worker.onmessage = function(e) {
     const {type, payload} = e.data;
     if (type === 'parseBatch') {
+      pendingParseBatches = Math.max(0, pendingParseBatches - 1);
       for (const rec of payload.records) {
         records.push(rec);
         if (rec.valid) {
@@ -922,6 +942,7 @@ function initWorker() {
         }
       }
       totalRecords = records.length;
+      tryFinalizeLoading();
     }
     else if (type === 'searchResult') handleSearchResult(payload);
     else if (type === 'sortResult') handleSortResult(payload);
@@ -962,6 +983,10 @@ function resetState() {
   showErrorsOnly = false;
   currentPage = 1;
   searchQuery = '';
+  pendingParseBatches = 0;
+  fileReadDone = false;
+  finalized = false;
+  finalizeFileRef = null;
   errorsToggle.classList.remove('active');
   tableHead.querySelector('tr').innerHTML = '';
   tableBody.innerHTML = '';
